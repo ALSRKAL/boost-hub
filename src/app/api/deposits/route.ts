@@ -126,9 +126,16 @@ export async function POST(request: NextRequest) {
     const depositRef = adminDb
       .collection(COLLECTIONS.deposits)
       .doc(`${userId}_${utr}`);
-    const existing = await depositRef.get();
+    // The same bank account receives DeepCode Studio payments and every user's
+    // deposits: a UTR is one bank transfer, so it may be claimed only once across
+    // users and projects (external_utrs is written by DeepCode's server).
+    const [existing, claimedElsewhere, sameUtr] = await Promise.all([
+      depositRef.get(),
+      adminDb.collection("external_utrs").doc(utr.replace(/[\s-]/g, "")).get(),
+      adminDb.collection(COLLECTIONS.deposits).where("utr", "==", utr).limit(1).get(),
+    ]);
 
-    if (existing.exists) {
+    if (existing.exists || claimedElsewhere.exists || !sameUtr.empty) {
       return NextResponse.json(
         {
           error: localize(
